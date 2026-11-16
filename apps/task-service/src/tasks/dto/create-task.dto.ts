@@ -4,7 +4,6 @@ import {
     IsArray,
     IsBoolean,
     IsIn,
-    IsInt,
     IsISO8601,
     IsNumber,
     IsOptional,
@@ -14,16 +13,18 @@ import {
     MaxLength,
     Min,
     MinLength,
+    ValidateIf,
 } from 'class-validator';
 
 export class CreateTaskDto {
     @IsString()
     @MinLength(5)
-    @MaxLength(200)
+    @MaxLength(120)
     title: string;
 
     @IsString()
-    @MinLength(10)
+    @MinLength(20)
+    @MaxLength(2000)
     description: string;
 
     @IsArray()
@@ -37,17 +38,21 @@ export class CreateTaskDto {
     @IsString({ each: true })
     deliverables?: string[];
 
-    @IsInt()
+    @IsNumber()
     @IsPositive()
+    @Min(0.5)
+    @Max(80)
     estimatedHours: number;
 
     @IsNumber()
     @IsPositive()
+    @Min(100)
+    @Max(1_000_000)
     budgetAmount: number;
 
     @IsOptional()
     @IsIn(['BDT', 'USD'])
-    currency?: string;
+    currency?: 'BDT' | 'USD' = 'BDT';
 
     @IsISO8601()
     deadline: string;
@@ -55,13 +60,25 @@ export class CreateTaskDto {
     @IsBoolean()
     isRemote: boolean;
 
+    @ValidateIf((o) => !o.isRemote)
     @IsNumber()
-    @Min(-90, { message: 'Latitude must be between -90 and 90' })
-    @Max(90, { message: 'Latitude must be between -90 and 90' })
+    @Min(-90)
+    @Max(90)
     latitude?: number;
 
+    @ValidateIf((o) => !o.isRemote)
     @IsNumber()
-    @Min(-180, { message: 'Longitude must be between -180 and 180' })
-    @Max(180, { message: 'Longitude must be between -180 and 180' })
+    @Min(-180)
+    @Max(180)
     longitude?: number;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(100)
+    district?: string;
+
+    /** If true, run AI enhancer + quality scorer before publish */
+    @IsOptional()
+    @IsBoolean()
+    autoEnhance?: boolean = true;
 }
