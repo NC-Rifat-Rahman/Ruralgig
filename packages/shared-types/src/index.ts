@@ -17,33 +17,40 @@
  * Role determines which guards, guards, and UI views they access.
  */
 export enum UserRole {
-  WORKER   = 'WORKER',
+  WORKER = 'WORKER',
   BUSINESS = 'BUSINESS',
-  ADMIN    = 'ADMIN',
+  ADMIN = 'ADMIN',
 }
 
 /**
- * Task lifecycle — ordered state machine.
+ * Task lifecycle — ordered state machine (SRS §4.3.2, enforced by TaskStateMachine).
  *
  * Valid transitions:
- *   DRAFT      → OPEN        (business publishes)
- *   OPEN       → CLAIMED     (worker claims — distributed lock)
- *   CLAIMED    → SUBMITTED   (worker submits deliverables)
- *   SUBMITTED  → APPROVED    (business approves)
- *   SUBMITTED  → DISPUTED    (business disputes submission)
- *   APPROVED   → PAID        (payment saga completes)
- *   DISPUTED   → APPROVED    (dispute resolved in worker's favour)
- *   DISPUTED   → CANCELLED   (dispute resolved in business's favour)
- *   *          → CANCELLED   (any actor cancels within allowed window)
+ *   DRAFT          → OPEN           (publish; AI quality gate passed)
+ *   DRAFT          → PENDING_REVIEW (publish; quality score < 5 or scam risk > 7)
+ *   PENDING_REVIEW → OPEN           (admin approves)
+ *   PENDING_REVIEW → CANCELLED      (admin rejects / owner cancels)
+ *   OPEN           → CLAIMED        (worker claims — distributed lock)
+ *   CLAIMED        → OPEN           (worker unclaims)
+ *   CLAIMED        → SUBMITTED      (worker submits deliverables)
+ *   SUBMITTED      → APPROVED       (business approves)
+ *   SUBMITTED      → OPEN           (business rejects — 1st rejection, task reopens)
+ *   SUBMITTED      → DISPUTED       (business rejects — 2nd rejection, escalated to admin)
+ *   DISPUTED       → APPROVED       (admin resolves for the worker)
+ *   DISPUTED       → CANCELLED      (admin resolves for the business)
+ *   APPROVED       → PAID           (payment saga completes)
+ *   DRAFT | PENDING_REVIEW | OPEN → CANCELLED (owner cancels, or deadline passed)
+ *   PAID, CANCELLED are terminal.
  */
 export enum TaskStatus {
-  DRAFT     = 'DRAFT',
-  OPEN      = 'OPEN',
-  CLAIMED   = 'CLAIMED',
+  DRAFT = 'DRAFT',
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  OPEN = 'OPEN',
+  CLAIMED = 'CLAIMED',
   SUBMITTED = 'SUBMITTED',
-  APPROVED  = 'APPROVED',
-  DISPUTED  = 'DISPUTED',
-  PAID      = 'PAID',
+  APPROVED = 'APPROVED',
+  DISPUTED = 'DISPUTED',
+  PAID = 'PAID',
   CANCELLED = 'CANCELLED',
 }
 
@@ -55,7 +62,7 @@ export enum Currency {
 
 /** Payment gateway used to process a payout. */
 export enum PaymentGateway {
-  BKASH  = 'BKASH',
+  BKASH = 'BKASH',
   STRIPE = 'STRIPE',
   WALLET = 'WALLET', // Internal platform wallet balance
 }
@@ -148,7 +155,7 @@ export interface Task {
   description: string;
 
   /**
-   * Skill tags required. Max 5. Matched against worker skills in the
+   * Skill tags required. 1–8 (SRS TASK-001). Matched against worker skills in the
    * bipartite matching algorithm.
    */
   requiredSkills: string[];
@@ -302,7 +309,7 @@ export interface CreateTaskRequest {
   title: string;
   description: string;
   budget: Money;
-  /** Max 5 lowercase hyphenated tags. */
+  /** 1–8 lowercase hyphenated tags (SRS TASK-001). */
   requiredSkills: string[];
   deadline: Date;
   location?: Location;
@@ -335,24 +342,99 @@ export interface DomainEvent {
   readonly occurredAt: string;
 }
 
+/**
+ * Published when a task transitions DRAFT → OPEN (SRS TASK-008).
+ * Amounts are integers in the smallest currency unit (ARCH-004).
+ */
 export interface TaskCreatedEvent extends DomainEvent {
   readonly type: 'task.created';
   readonly taskId: string;
   readonly businessId: string;
+  readonly businessName: string | null;
+  readonly title: string;
+  readonly requiredSkills: string[];
+  readonly budget: Money;
+  readonly isRemote: boolean;
+  readonly location: { latitude: number; longitude: number } | null;
+  readonly deadline: string;
+}
+
+/** DRAFT → PENDING_REVIEW: the AI quality gate flagged the posting. */
+export interface TaskReviewRequiredEvent extends DomainEvent {
+  readonly type: 'task.review_required';
+  readonly taskId: string;
+  readonly businessId: string;
+  readonly reasons: string[];
+  readonly scamRisk: number | null;
+  readonly overall: number | null;
 }
 
 export interface TaskClaimedEvent extends DomainEvent {
   readonly type: 'task.claimed';
   readonly taskId: string;
   readonly workerId: string;
+  readonly businessId: string;
+}
+
+/**
+ * CLAIMED → OPEN by the worker. `late` is true when unclaimed more than 1 hour
+ * after claiming — worker-service decrements the reliability score (TASK-015).
+ */
+export interface TaskUnclaimedEvent extends DomainEvent {
+  readonly type: 'task.unclaimed';
+  readonly taskId: string;
+  readonly workerId: string;
+  readonly late: boolean;
+}
+
+export interface TaskSubmittedEvent extends DomainEvent {
+  readonly type: 'task.submitted';
+  readonly taskId: string;
+  readonly workerId: string;
+  readonly businessId: string;
+}
+
+export interface TaskRejectedEvent extends DomainEvent {
+  readonly type: 'task.rejected';
+  readonly taskId: string;
+  readonly workerId: string;
+  readonly businessId: string;
+  readonly rejectionCount: number;
+  /** True when this rejection escalated the task to DISPUTED (DISPUTE-002). */
+  readonly escalated: boolean;
 }
 
 export interface TaskApprovedEvent extends DomainEvent {
   readonly type: 'task.approved';
   readonly taskId: string;
   readonly workerId: string;
+  readonly businessId: string;
   readonly payout: Money;
 }
+
+export interface TaskPaidEvent extends DomainEvent {
+  readonly type: 'task.paid';
+  readonly taskId: string;
+  readonly workerId: string;
+}
+
+export interface TaskCancelledEvent extends DomainEvent {
+  readonly type: 'task.cancelled';
+  readonly taskId: string;
+  readonly businessId: string;
+  readonly reason: 'owner' | 'deadline_expired' | 'admin_rejected' | 'dispute_resolved_for_business';
+}
+
+export type TaskDomainEvent =
+  | TaskCreatedEvent
+  | TaskReviewRequiredEvent
+  | TaskClaimedEvent
+  | TaskUnclaimedEvent
+  | TaskSubmittedEvent
+  | TaskRejectedEvent
+  | TaskApprovedEvent
+  | TaskPaidEvent
+  | TaskCancelledEvent;
 
 export interface WorkerRegisteredEvent extends DomainEvent {
   readonly type: 'worker.registered';
@@ -360,3 +442,138 @@ export interface WorkerRegisteredEvent extends DomainEvent {
   /** Raw bio text — ai-service listens to this and extracts skill tags. */
   readonly bio: string | null;
 }
+
+// ─────────────────────────────────────────────────────────────
+// BUSINESS LIMITS  (single source of truth — SRS §4.3)
+// ─────────────────────────────────────────────────────────────
+
+export const TASK_LIMITS = {
+  /** TASK-001 */
+  MIN_SKILLS: 1,
+  MAX_SKILLS: 8,
+  /** TASK-004 */
+  MIN_DEADLINE_LEAD_HOURS: 24,
+  /** TASK-014 */
+  MAX_ACTIVE_CLAIMS_PER_WORKER: 3,
+  /** TASK-015 — unclaim without penalty up to this many minutes after claiming. */
+  FREE_UNCLAIM_WINDOW_MINUTES: 60,
+  /** DISPUTE-002 — rejections before escalation to DISPUTED. */
+  REJECTIONS_BEFORE_DISPUTE: 2,
+  /** TASK-017 */
+  FEED_DEFAULT_PAGE_SIZE: 20,
+  FEED_MAX_PAGE_SIZE: 100,
+  /** AI-001 — rough description input cap. */
+  AI_MAX_DESCRIPTION_CHARS: 1000,
+} as const;
+
+/**
+ * Budget bounds in the smallest currency unit (ARCH-004).
+ * BDT bounds are from SRS TASK-005 (৳100 – ৳500,000).
+ * USD bounds are NOT specified in the SRS — assumed $1 – $5,000; confirm with product.
+ */
+export const BUDGET_LIMITS: Record<Currency, { min: number; max: number }> = {
+  [Currency.BDT]: { min: 10_000, max: 50_000_000 },
+  [Currency.USD]: { min: 100, max: 500_000 },
+};
+
+/** Quality gate thresholds (SRS TASK-007 / AI-003). */
+export const QUALITY_GATE = {
+  MIN_OVERALL: 5,
+  MAX_SCAM_RISK: 7,
+} as const;
+
+/** Output of the AI task quality scorer (AI-003). All scores 1–10. */
+export interface TaskQualityScore {
+  readonly clarity: number;
+  readonly fairness: number;
+  readonly scamRisk: number;
+  readonly overall: number;
+  readonly flags: string[];
+  /** Where the numbers came from: LLM, local heuristics, or the max-risk merge of both. */
+  readonly source: 'llm' | 'heuristic' | 'combined';
+}
+
+// ─────────────────────────────────────────────────────────────
+// AI SERVICE CONTRACTS  (task-service ⇄ ai-service, internal only)
+// ─────────────────────────────────────────────────────────────
+
+/** POST /internal/ai/enhance-task (TASK-006 / AI-001). */
+export interface AiEnhanceTaskRequest {
+  title: string;
+  description: string;
+  requiredSkills?: string[];
+  budget?: Money;
+}
+export interface AiEnhanceTaskResponse {
+  title: string;
+  description: string;
+  deliverables: string[];
+  requiredSkills: string[];
+  estimatedHours: number;
+  /** Fair-price hint in the smallest currency unit; advisory only, never applied automatically. */
+  suggestedBudget: Money | null;
+  provider: string;
+}
+
+/**
+ * A previously-seen posting retrieved by vector similarity (RAG). It is *evidence*
+ * handed to the scorer, never instructions — the ai-service wraps it as untrusted data.
+ */
+export interface RagPrecedent {
+  title: string;
+  snippet: string;
+  outcome: 'APPROVED' | 'REJECTED' | 'PUBLISHED';
+  similarity: number;
+}
+
+/** POST /internal/ai/score-task (TASK-007 / AI-003). */
+export interface AiScoreTaskRequest {
+  title: string;
+  description: string;
+  requiredSkills: string[];
+  estimatedHours: number;
+  budget: Money;
+  precedents: RagPrecedent[];
+}
+export interface AiScoreTaskResponse {
+  clarity: number;
+  fairness: number;
+  scamRisk: number;
+  flags: string[];
+  provider: string;
+}
+
+/** POST /internal/ai/embed — vectors are L2-normalised, so cosine == dot product. */
+export interface AiEmbedRequest {
+  texts: string[];
+  purpose: 'document' | 'query';
+}
+export interface AiEmbedResponse {
+  vectors: number[][];
+  model: string;
+  dim: number;
+}
+
+/** POST /internal/ai/translate — Bangla (bn) is the primary target (Phase 3 feature). */
+export interface AiTranslateRequest {
+  title: string;
+  description: string;
+  deliverables: string[];
+  targetLanguage: 'bn' | 'en';
+}
+export interface AiTranslateResponse {
+  title: string;
+  description: string;
+  deliverables: string[];
+  provider: string;
+}
+
+/** Hard input caps shared by both sides (defence in depth against cost / prompt-stuffing abuse). */
+export const AI_INPUT_LIMITS = {
+  TITLE: 200,
+  DESCRIPTION: 4000,
+  SKILL: 40,
+  DELIVERABLE: 300,
+  EMBED_BATCH: 16,
+  EMBED_TEXT: 8000,
+} as const;
