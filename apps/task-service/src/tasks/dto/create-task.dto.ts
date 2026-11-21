@@ -1,84 +1,71 @@
+import { Currency } from "@ruralgig/shared-types";
 import {
-    ArrayMaxSize,
-    ArrayMinSize,
-    IsArray,
-    IsBoolean,
-    IsIn,
-    IsISO8601,
-    IsNumber,
-    IsOptional,
-    IsPositive,
-    IsString,
-    Max,
-    MaxLength,
-    Min,
-    MinLength,
-    ValidateIf,
-} from 'class-validator';
+    ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsISO8601,
+    IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested
+} from "class-validator";
 
 export class CreateTaskDto {
     @IsString()
     @MinLength(5)
-    @MaxLength(120)
+    @MaxLength(200)
     title: string;
 
     @IsString()
-    @MinLength(20)
-    @MaxLength(2000)
+    @MinLength(10)
+    @MaxLength(4000)
     description: string;
 
     @IsArray()
     @ArrayMinSize(1)
-    @ArrayMaxSize(5)
-    @IsString({ each: true })
+    @ArrayMaxSize(8)
+    @IsString({ each: true }) @MaxLength(40, { each: true })
     requiredSkills: string[];
 
     @IsOptional()
     @IsArray()
+    @ArrayMaxSize(10)
     @IsString({ each: true })
+    @MaxLength(300, { each: true })
     deliverables?: string[];
 
-    @IsNumber()
-    @IsPositive()
+    @IsNumber({ maxDecimalPlaces: 1 })
     @Min(0.5)
-    @Max(80)
+    @Max(1000)
     estimatedHours: number;
 
-    @IsNumber()
-    @IsPositive()
-    @Min(100)
-    @Max(1_000_000)
-    budgetAmount: number;
+    @ValidateNested()
+    budget: BudgetDto;
 
-    @IsOptional()
-    @IsIn(['BDT', 'USD'])
-    currency?: 'BDT' | 'USD' = 'BDT';
-
-    @IsISO8601()
+    @IsISO8601({ strict: true })
     deadline: string;
 
     @IsBoolean()
     isRemote: boolean;
 
-    @ValidateIf((o) => !o.isRemote)
+    @IsOptional()
     @IsNumber()
     @Min(-90)
     @Max(90)
     latitude?: number;
 
-    @ValidateIf((o) => !o.isRemote)
+    @IsOptional()
     @IsNumber()
     @Min(-180)
     @Max(180)
     longitude?: number;
 
-    @IsOptional()
-    @IsString()
-    @MaxLength(100)
-    district?: string;
-
-    /** If true, run AI enhancer + quality scorer before publish */
+    /** Create and publish in one call (runs the AI quality gate). Default: save as DRAFT. */
     @IsOptional()
     @IsBoolean()
-    autoEnhance?: boolean = true;
+    publish?: boolean;
+}
+
+export class BudgetDto {
+    @IsInt()
+    @Min(1)
+    @Max(1_000_000_000)
+    amount: number;
+
+    @IsEnum(Currency)
+    currency: Currency;
 }
