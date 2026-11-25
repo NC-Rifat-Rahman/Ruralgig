@@ -5,7 +5,7 @@ import { Throttle } from "@nestjs/throttler";
 import { CurrentUser } from "src/security/decorator";
 import { AuthenticatedUser } from "src/security/auth.types";
 import { TaskPresenter } from "./task.presenter";
-import { CreateTaskCommand } from "./impl/task.commands";
+import { CreateTaskCommand } from "./commands/impl/create-task.command";
 
 //TODO: add type
 const actor = (u: AuthenticatedUser): any => ({ id: u.id, role: u.role, name: u.name });

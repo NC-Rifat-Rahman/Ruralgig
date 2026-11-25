@@ -4,7 +4,7 @@ import { TaskService } from "./task.service";
 import { TaskEntity } from "./entity/task.entity";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { TaskController } from "./task.controller";
-import { CreateTaskHandler } from "./handlers/create.task.handler";
+import { CreateTaskHandler } from "./commands/handlers/create.task.handler";
 import { CqrsModule } from "@nestjs/cqrs";
 
 const CommandHandlers = [
