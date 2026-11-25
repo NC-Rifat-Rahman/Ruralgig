@@ -3,7 +3,6 @@ import {
     Column,
     CreateDateColumn,
     Entity,
-    Index,
     PrimaryGeneratedColumn,
     UpdateDateColumn,
     VersionColumn,
@@ -17,7 +16,6 @@ export class TaskEntity {
     id: number;
 
     @Column()
-    @Index()
     businessId: number;
 
     @Column({ type: 'varchar', length: 200, default: 'Unknown Business' })
@@ -57,11 +55,9 @@ export class TaskEntity {
     deadline: Date;
 
     @Column({ type: 'enum', enum: TaskStatus, default: TaskStatus.DRAFT })
-    @Index()
     status: TaskStatus;
 
     @Column({ type: 'uuid', nullable: true })
-    @Index()
     claimedByWorkerId: string | null;
 
     @Column({ type: 'timestamptz', nullable: true })
