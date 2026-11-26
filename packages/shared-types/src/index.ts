@@ -185,7 +185,7 @@ export interface Task {
   location?: Location;
 
   /** ID of the BUSINESS user who posted this task. */
-  readonly businessId: string;
+  readonly businessId: number;
 
   /**
    * ID of the WORKER who claimed the task.
