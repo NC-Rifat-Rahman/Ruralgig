@@ -1,39 +1,51 @@
-import { Currency, TaskStatus } from "@ruralgig/shared-types";
-import { TaskEntity } from "../entity/task.entity";
+import { BadRequestException } from '@nestjs/common';
+import { CreateTaskDto } from '../dto/create-task.dto';
+import { TaskBuilder } from './task.builder';
+import { Money } from 'src/value-objects/money.vo';
+import { TaskEntity } from '../entity/task.entity';
 
-// TODO: define types for input and output, and move to a separate file
+const MIN_DEADLINE_LEAD_MS = 24 * 60 * 60 * 1000;
+
+// This static/simple factory validates and constructs an object
 export class TaskFactory {
-    static createDraft(input: any, business: any, now: Date): any {
-        const e = new TaskEntity();
-        e.businessId = business.id;
-        e.businessName = business.name ?? null;
-        e.title = input.title.trim();
-        e.description = input.description.trim();
-        // e.requiredSkills = normalizeSkills(input.requiredSkills);
-        e.requiredSkills = (input.requiredSkills);
-        e.deliverables = (input.deliverables ?? []).map((d: any) => d.trim()).filter(Boolean);
-        e.estimatedHours = input.estimatedHours;
-        e.budgetAmount = input.budgetAmount;
-        e.budgetCurrency = input.budgetCurrency ?? Currency.BDT;
-        e.deadline = input.deadline;
-        e.isRemote = input.isRemote;
-        e.latitude = input.latitude ?? null;
-        e.longitude = input.longitude ?? null;
-        e.status = TaskStatus.DRAFT;
-        e.claimedByWorkerId = null;
-        e.publishedAt = e.claimedAt = e.submittedAt = e.approvedAt = e.paidAt = e.cancelledAt = null;
-        e.submissionNote = null;
-        e.submissionUrls = [];
-        e.rejectionCount = 0;
-        e.lastRejectionReason = null;
-        e.lastRejectedWorkerId = null;
-        e.aiEnhanced = input.aiEnhanced ?? false;
-        e.qualityScore = null;
-        e.reviewOutcome = null;
-        e.reviewedBy = null;
-        e.version = 1;
-        return e;
-        // assertTaskInvariants(e, now);
-        // return new TaskAggregate(e);
+  static create(businessId: number, businessName: string | undefined, dto: CreateTaskDto): TaskEntity {
+    if (!dto.requiredSkills || dto.requiredSkills.length === 0) {
+      throw new BadRequestException('A task requires at least one skill');
     }
+
+    if (dto.requiredSkills.length > 8) {
+      throw new BadRequestException('A task may list at most 8 required skills (TASK-001)');
+    }
+
+    const deadline = new Date(dto.deadline);
+
+    if (Number.isNaN(deadline.getTime())) {
+      throw new BadRequestException('deadline must be a valid ISO date');
+    }
+
+    if (deadline.getTime() < Date.now() + MIN_DEADLINE_LEAD_MS) {
+      throw new BadRequestException('deadline must be at least 24 hours in the future (TASK-004)');
+    }
+
+    const isRemote = dto.isRemote ?? true;
+
+    if (!isRemote && (dto.latitude === undefined || dto.longitude === undefined)) {
+      throw new BadRequestException('latitude and longitude are required for a location-specific task (TASK-002)');
+    }
+
+    const budget = Money.fromDecimal(dto.budgetAmount, dto.currency ?? 'BDT');
+
+    return new TaskBuilder()
+      .withBusinessId(businessId)
+      .withBusinessName(businessName)
+      .withTitle(dto.title.trim())
+      .withDescription(dto.description.trim())
+      .withRequiredSkills(dto.requiredSkills)
+      .withDeliverables(dto.deliverables)
+      .withEstimatedHours(dto.estimatedHours)
+      .withBudget(budget)
+      .withLocation(isRemote, dto.latitude ?? null, dto.longitude ?? null)
+      .withDeadline(deadline)
+      .build();
+  }
 }
