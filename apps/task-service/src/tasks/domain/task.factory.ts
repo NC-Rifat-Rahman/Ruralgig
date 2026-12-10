@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { CreateTaskDto } from '../dto/create-task.dto';
 import { TaskBuilder } from './task.builder';
-import { Money } from 'src/value-objects/money.vo';
+import { Money } from 'src/tasks/value-objects/money.vo';
 import { TaskEntity } from '../entity/task.entity';
 
 const MIN_DEADLINE_LEAD_MS = 24 * 60 * 60 * 1000;

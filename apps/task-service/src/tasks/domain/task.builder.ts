@@ -1,7 +1,7 @@
 import { TaskStatus } from "@ruralgig/shared-types";
 import { TaskEntity } from "../entity/task.entity";
-import { SkillTag } from "src/value-objects/skill-tag.vo";
-import { Money } from "src/value-objects/money.vo";
+import { SkillTag } from "src/tasks/value-objects/skill-tag.vo";
+import { Money } from "src/tasks/value-objects/money.vo";
 
 export class TaskBuilder {
     private task: Partial<TaskEntity> = {
