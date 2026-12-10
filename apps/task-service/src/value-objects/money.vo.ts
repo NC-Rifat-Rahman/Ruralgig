@@ -22,7 +22,7 @@ export class Money {
         }
 
         const amountMinor = Math.round(amount * 100);
-        
+
         if (amountMinor < MIN_BUDGET_MINOR || amountMinor > MAX_BUDGET_MINOR) {
             throw new Error(
                 `Budget must be between ${MIN_BUDGET_MINOR / 100} and ${MAX_BUDGET_MINOR / 100} ${normalizedCurrency} (TASK-005)`,
